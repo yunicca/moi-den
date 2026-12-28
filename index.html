@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c1420">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Мой день</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#1c1420;--card:#2a1f30;--line:#453350;--text:#f3ecdf;--dim:#b7a9bd;--gold:#d9b25f;--green:#5fbf95}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:90px}
+main{max-width:560px;margin:0 auto;padding:14px}
+h1{font-size:24px;margin:8px 0 2px;color:var(--gold)}
+h2{font-size:15px;color:var(--dim);margin:20px 0 8px;font-weight:600}
+.sub{color:var(--dim);margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:10px;align-items:flex-start}
+.grow{flex:1;min-width:0}
+.meta{color:var(--dim);font-size:14px}
+.done .title{text-decoration:line-through;color:var(--dim)}
+.tick{width:36px;height:36px;border-radius:50%;border:2px solid var(--gold);background:none;color:var(--bg);font-size:20px;flex:none}
+.done .tick{background:var(--green);border-color:var(--green)}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:12px;padding:10px 14px;text-decoration:none;display:inline-block;cursor:pointer}
+.primary{background:var(--gold);border-color:var(--gold);color:var(--bg);font-weight:700}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+input,select,textarea{font:inherit;width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:4px}
+label{display:block;margin-bottom:10px;font-size:15px;color:var(--dim)}
+.days{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
+.days button{padding:8px 10px;min-width:44px}
+.days button.on{background:var(--gold);color:var(--bg)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;background:none;color:var(--dim);font-size:14px;padding:14px 2px}
+nav button.on{color:var(--gold);font-weight:700}
+dialog{width:min(520px,94vw);background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:16px;padding:16px}
+dialog::backdrop{background:#000a}
+.note{white-space:pre-wrap;word-break:break-word}
+</style>
+</head>
+<body>
+<main id="view"></main>
+<nav id="nav"></nav>
+<dialog id="dlg"></dialog>
+<script>
+const KEY='moi-den-v1';
+const DAYS=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+const KINDS=['Упражнения','Здоровье','Я веду занятие','Я учусь','Дело'];
+let db=load(), tab='today';
+
+function load(){try{return Object.assign({items:[],links:[],notes:[],done:{}},JSON.parse(localStorage.getItem(KEY)))}catch(e){return {items:[],links:[],notes:[],done:{}}}}
+function save(){localStorage.setItem(KEY,JSON.stringify(db))}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const wd=d=>(d.getDay()+6)%7;
+const safeUrl=u=>/^https?:\/\//i.test(u||'')?u:'';
+const link=(u,t)=>safeUrl(u)?`<a class="btn primary" href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`:'';
+const onDay=(it,d)=>it.date?it.date===ymd(d):it.days.includes(wd(d));
+const byTime=(a,b)=>(a.time||'99').localeCompare(b.time||'99');
+
+function card(it,date){
+  const k=date+'|'+it.id, done=date&&db.done[k];
+  return `<div class="card ${done?'done':''}"><div class="row">
+  ${date?`<button class="tick" data-a="tick" data-id="${it.id}" data-d="${date}" aria-label="Сделано">${done?'✓':''}</button>`:''}
+  <div class="grow"><div class="title"><b>${esc(it.title)}</b></div>
+  <div class="meta">${esc(it.time||'без времени')} · ${esc(it.kind)}${it.min?' · '+esc(it.min)+' мин':''}</div>
+  ${it.after?`<div class="meta">После: ${esc(it.after)}</div>`:''}</div></div>
+  <div class="acts">${link(it.url,'Открыть')}<button data-a="note" data-id="${it.id}">Заметка</button><button data-a="ics" data-id="${it.id}">Напоминать</button><button data-a="edit" data-id="${it.id}">Изменить</button></div></div>`;
+}
+
+const views={
+  today(){
+    const d=new Date(), t=ymd(d), list=db.items.filter(i=>onDay(i,d)).sort(byTime);
+    return `<h1>Сегодня</h1><p class="sub">${d.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})}</p>
+    ${list.map(i=>card(i,t)).join('')||'<p class="sub">На сегодня ничего нет.</p>'}
+    <button class="primary" data-a="edit">+ Добавить занятие</button>`;
+  },
+  week(){
+    let h='<h1>Неделя</h1>';
+    for(let n=0;n<7;n++){const d=new Date();d.setDate(d.getDate()+n);
+      const list=db.items.filter(i=>onDay(i,d)).sort(byTime);
+      h+=`<h2>${d.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})}</h2>`+(list.map(i=>card(i,ymd(d))).join('')||'<div class="meta">свободно</div>');}
+    return h+'<div class="acts"><button class="primary" data-a="edit">+ Добавить занятие</button></div>';
+  },
+  links(){
+    const groups={};db.links.forEach(l=>(groups[l.group||'Разное']??=[]).push(l));
+    return '<h1>Моя база</h1><p class="sub">Йога, уроки, медитации и другие ссылки</p>'+Object.keys(groups).sort().map(g=>`<h2>${esc(g)}</h2>`+groups[g].map(l=>`<div class="card"><b>${esc(l.title)}</b><div class="acts">${link(l.url,'Открыть')}<button data-a="link" data-id="${l.id}">Изменить</button></div></div>`).join('')).join('')+'<div class="acts"><button class="primary" data-a="link">+ Добавить ссылку</button></div>';
+  },
+  notes(){
+    return '<h1>Заметки</h1>'+db.notes.slice().reverse().map(n=>`<div class="card"><div class="meta">${esc(n.date)}${n.about?' · '+esc(n.about):''}</div><div class="note">${esc(n.text)}</div><div class="acts"><button data-a="editnote" data-id="${n.id}">Изменить</button></div></div>`).join('')
+    +`<div class="acts"><button class="primary" data-a="note">+ Новая заметка</button></div>
+    <h2>Копия всех данных</h2><p class="meta">Всё хранится только в этом телефоне. Иногда сохраняй копию.</p>
+    <div class="acts"><button data-a="export">Сохранить копию</button><button data-a="import">Загрузить копию</button></div>`;
+  }
+};
+
+function render(){
+  document.getElementById('view').innerHTML=views[tab]();
+  document.getElementById('nav').innerHTML=[['today','Сегодня'],['week','Неделя'],['links','База'],['notes','Заметки']].map(([k,n])=>`<button class="${k===tab?'on':''}" data-a="tab" data-id="${k}">${n}</button>`).join('');
+}
+
+const dlg=document.getElementById('dlg');
+function form(html,onSave,onDelete){
+  dlg.innerHTML=`<form>${html}<div class="acts"><button class="primary">Сохранить</button><button type="button" id="x">Отмена</button>${onDelete?'<button type="button" id="del">Удалить</button>':''}</div></form>`;
+  dlg.querySelector('form').onsubmit=e=>{e.preventDefault();if(onSave(new FormData(e.target))===false)return;save();dlg.close();render()};
+  dlg.querySelector('#x').onclick=()=>dlg.close();
+  if(onDelete)dlg.querySelector('#del').onclick=()=>{if(confirm('Удалить?')){onDelete();save();dlg.close();render()}};
+  dlg.showModal();
+}
+const field=(l,n,v='',type='text',extra='')=>`<label>${l}<input name="${n}" type="${type}" value="${esc(v)}" ${extra}></label>`;
+
+function editItem(id){
+  const it=db.items.find(i=>i.id===id)||{id:uid(),title:'',kind:KINDS[0],days:[wd(new Date())],time:'',date:'',min:'',url:'',after:''};
+  const days=new Set(it.days);
+  form(field('Что делать','title',it.title,'text','required')
+    +`<label>Вид<select name="kind">${KINDS.map(k=>`<option ${k===it.kind?'selected':''}>${k}</option>`).join('')}</select></label>
+    <label>Дни недели</label><div class="days">${DAYS.map((d,i)=>`<button type="button" data-day="${i}" class="${days.has(i)?'on':''}">${d}</button>`).join('')}</div>`
+    +field('Или одна дата (тогда дни не учитываются)','date',it.date,'date')+field('Время','time',it.time,'time')+field('Сколько минут','min',it.min,'number')
+    +field('Ссылка','url',it.url,'url')+field('Что сделать после занятия','after',it.after),
+    f=>{const o=Object.fromEntries(f);if(!o.date&&!days.size){alert('Выбери день или дату');return false}
+      Object.assign(it,o,{days:[...days].sort()});if(!db.items.includes(it))db.items.push(it)},
+    db.items.includes(it)?()=>db.items=db.items.filter(i=>i!==it):null);
+  dlg.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{const n=+b.dataset.day;days.has(n)?days.delete(n):days.add(n);b.classList.toggle('on')});
+}
+function editLink(id){
+  const l=db.links.find(x=>x.id===id)||{id:uid(),title:'',url:'',group:'Йога'};
+  form(field('Название','title',l.title,'text','required')+field('Ссылка','url',l.url,'url','required')+field('Раздел','group',l.group),
+    f=>{Object.assign(l,Object.fromEntries(f));if(!db.links.includes(l))db.links.push(l)},
+    db.links.includes(l)?()=>db.links=db.links.filter(x=>x!==l):null);
+}
+function editNote(n,about=''){
+  const x=n||{id:uid(),date:new Date().toLocaleDateString('ru-RU'),about,text:''};
+  form((x.about?`<p class="meta">${esc(x.about)}</p>`:'')+`<label>Заметка<textarea name="text" rows="7" required>${esc(x.text)}</textarea></label>`,
+    f=>{x.text=f.get('text');if(!n)db.notes.push(x)},
+    n?()=>db.notes=db.notes.filter(y=>y!==n):null);
+}
+function download(name,type,text){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+// Google Календарь напоминает, даже когда приложение закрыто.
+function remind(it){
+  if(!it.time){alert('Сначала поставь время: «Изменить».');return}
+  const d=it.date?new Date(it.date+'T00:00'):new Date();
+  if(!it.date)while(!it.days.includes(wd(d)))d.setDate(d.getDate()+1);
+  const [h,m]=it.time.split(':').map(Number);d.setHours(h,m,0,0);
+  const e=new Date(d.getTime()+(+it.min||30)*60000);
+  const f=x=>ymd(x).replace(/-/g,'')+'T'+String(x.getHours()).padStart(2,'0')+String(x.getMinutes()).padStart(2,'0')+'00';
+  const q=new URLSearchParams({action:'TEMPLATE',text:it.title,dates:f(d)+'/'+f(e),ctz:Intl.DateTimeFormat().resolvedOptions().timeZone,
+    details:[it.url,it.after&&'После: '+it.after].filter(Boolean).join('\n')});
+  if(!it.date)q.set('recur','RRULE:FREQ=WEEKLY;BYDAY='+it.days.map(i=>['MO','TU','WE','TH','FR','SA','SU'][i]).join(','));
+  window.open('https://calendar.google.com/calendar/render?'+q,'_blank','noopener');
+}
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;
+  const {a,id,d}=b.dataset, it=db.items.find(i=>i.id===id);
+  if(a==='tab'){tab=id;render();scrollTo(0,0)}
+  if(a==='tick'){const k=d+'|'+id;db.done[k]?delete db.done[k]:db.done[k]=true;save();render()}
+  if(a==='edit')editItem(id);
+  if(a==='link')editLink(id);
+  if(a==='note')editNote(null,it?it.title:'');
+  if(a==='editnote')editNote(db.notes.find(n=>n.id===id));
+  if(a==='ics')remind(it);
+  if(a==='export')download('moi-den-копия.json','application/json',JSON.stringify(db));
+  if(a==='import'){const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=async()=>{
+    try{const x=JSON.parse(await i.files[0].text());if(!Array.isArray(x.items))throw 0;
+      if(confirm('Заменить всё тем, что в копии?')){db=Object.assign({items:[],links:[],notes:[],done:{}},x);save();render()}}
+    catch(err){alert('Это не копия из приложения')}};i.click()}
+});
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+navigator.storage&&navigator.storage.persist&&navigator.storage.persist();
+</script>
+</body>
+</html>
